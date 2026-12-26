@@ -69,8 +69,8 @@ Set Operating Mode for this plugin to protect user and app.
 
 1. **Text Mode** - Highly recommended for the files came from untrusted source! This mode almost sanitized all visual effects, script codes, and styles out. eanwhile, it keeps text parts for reading the content of HTML files with HTML layout elements.
 2. **High Restricted Mode** - This mode recommended for the user who wants more security. It would keep custom elements but sanitize unsafe HTML elements out, as well as unsafe attributes and their contents. The external image sources would be blocked by CSP, and the images are only available from the HTML files themselves.
-3. **Balance Mode** - This mode is the default mode for this plugin. It would keep all custom elements and HTML elements, but sanitize unsafe attributes and their contents out.
-4. **Low Restricted Mode** - This mode would not sanitize anything, all elements and their content would be keeped. The script codes inside `<script>` still not executable, nor the external script files.
+3. **Balance Mode** - This mode is the default mode for this plugin. It would keep all custom elements and HTML elements (except `<script>` and `<noscript>`), but sanitize unsafe attributes and their contents out.
+4. **Low Restricted Mode** - This mode would not sanitize anything, all elements and their content would be keeped (except `<script>` and `<noscript>`). The script codes inside `<script>` still not executable, nor the external script files.
 5. **Unrestricted Mode** - This mode is <ins> **very dangerous** and may cause the Obsidian app crash, **THE OBSIDIAN AND THIS PLUGIN CANNOT ASSUME RESPONSIBILITY OR LIABILITY FOR SWITCHING TO THIS MODE** </ins>. It would not sanitize anything, all elements and their content would be keeped. The Obsidian app itself might adjust something. The external script files may not executable due to Obsidian's limitation. Strongly recommended not switching to this mode for normal usage.
 
     If you encounter troubles after switch to this mode, it is recommended to take these recovery steps:

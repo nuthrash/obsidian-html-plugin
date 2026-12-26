@@ -89,7 +89,7 @@ export class HtmlView extends FileView {
 					await restoreStateBySettings( dom, this.settings );
 					//iframe.sandbox = "allow-forms allow-modals allow-pointer-lock allow-popups allow-presentation allow-top-navigation-by-user-activation";
 					iframe.csp = "script-src 'none'; require-trusted-types-for 'script'; object-src 'none'; frame-src https: http: mediastream: blob:;";
-					iframe.srcdoc = dom.documentElement.outerHTML;
+					iframe.srcdoc = NO_SCRIPT_CSP_META + dom.documentElement.outerHTML;
 					break;
 				
 				case HtmlPluginOpMode.LowRestricted:
@@ -109,8 +109,8 @@ export class HtmlView extends FileView {
 					purifier.addHook( 'afterSanitizeAttributes' , ohpAfterSanitizeAttributes ); // disable some elements to avoid XSS attacks
 					const cleanHtmlHR = purifier.sanitize( injectBaseHrefToHtml(htmlStr, baseHref), hrModeConfig );
 					// iframe.sandbox = "allow-forms allow-modals allow-pointer-lock allow-popups allow-presentation allow-top-navigation-by-user-activation";
-					iframe.csp = "default-src 'none'; script-src 'none'; object-src 'none'; frame-src https: http: mediastream: blob:; font-src 'self' data:; img-src 'self' data:; style-src 'unsafe-inline'; media-src 'self' data:; "; 
-					iframe.srcdoc = cleanHtmlHR;
+					iframe.csp = HIGH_RESTRICTED_CSP;
+					iframe.srcdoc = HIGH_RESTRICTED_CSP_META + cleanHtmlHR;
 					break;
 									
 				case HtmlPluginOpMode.Text:
@@ -391,6 +391,32 @@ function ohpAfterSanitizeAttributes( node ) {
 	}
 }
 
+// The iframe 'csp' attribute only works in Chromium, so WebKit (iOS/iPadOS) ignores it.
+// A <meta> policy works in every engine. It goes in front of the document, where the
+// HTML parser puts it first in <head>, before any content of the opened file.
+const NO_SCRIPT_CSP_META = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">`;
+
+// High Restricted mode needs its whole policy in the page, not only the script part.
+const HIGH_RESTRICTED_CSP = "default-src 'none'; script-src 'none'; object-src 'none'; frame-src https: http: mediastream: blob:; font-src 'self' data:; img-src 'self' data:; style-src 'unsafe-inline'; media-src 'self' data:; ";
+const HIGH_RESTRICTED_CSP_META = `<meta http-equiv="Content-Security-Policy" content="${HIGH_RESTRICTED_CSP}">`;
+
+const URL_ATTRS = [ 'href', 'xlink:href', 'src', 'action', 'data' ];
+const SVG_ANIMATION_VALUE_ATTRS = [ 'values', 'from', 'to', 'by' ];
+
+// data: URLs are fine for images, fonts and styles, but not where they open a new document
+const DOCUMENT_URL_TAGS = [ 'a', 'area', 'form', 'frame', 'embed', 'object' ];
+
+function isScriptUrlAttribute( tagName: string, name: string, value: string ): boolean {
+	// browsers ignore control characters and whitespace in front of and inside the scheme
+	const url = Array.from( value ).filter( ch => ch > ' ' ).join( '' ).toLowerCase();
+	if( URL_ATTRS.includes(name) )
+		return url.startsWith( 'javascript:' ) || url.startsWith( 'vbscript:' )
+			|| ( url.startsWith('data:') && DOCUMENT_URL_TAGS.includes(tagName) );
+	// <animate> and <set> can write any of their values into an href
+	return SVG_ANIMATION_VALUE_ATTRS.includes(name)
+		&& [ 'javascript:', 'vbscript:', 'data:' ].some( scheme => url.includes(scheme) );
+}
+
 // for Balance Mode HtmlPluginOpMode.Balance
 async function sanitizeAndApplyPatches( doc: HTMLDocument ): Promise<void> {
 	for( const elm of doc.all ) {
@@ -406,6 +432,11 @@ async function sanitizeAndApplyPatches( doc: HTMLDocument ): Promise<void> {
 			let allowed = (lowerName !== 'http-equiv') && BM_ALLOWED_ATTRS.contains( lowerName );
 			if( !allowed && lowerName.indexOf('-') > 0 )
 				allowed = BM_ALLOWED_ATTRS.contains( `${lowerName.split('-')[0]}-*` );
+
+			// HTML anchors and iframes get their own handling below
+			if( allowed && !(elm instanceof HTMLAnchorElement) && !(elm instanceof HTMLIFrameElement)
+				&& isScriptUrlAttribute( elm instanceof HTMLFormElement ? 'form' : elm.tagName.toLowerCase(), lowerName, attr.value ) )
+				allowed = false;
 				
 			if( !allowed && !illSet.has(attr.name) )
 				illSet.add( attr.name );
@@ -486,6 +517,11 @@ async function removeScriptTagsAndExtScripts( doc: HTMLDocument ): Promise<void>
 		node.parentNode.removeChild( node );
 	}
 	
+	// DOMParser and the iframe parse <noscript> content differently, so the sanitizer can't
+	// judge it reliably. The iframe never shows <noscript> content, so nothing visible is lost.
+	for( const node of Array.from( doc.querySelectorAll('noscript') ) )
+		node.remove();
+
 	allNodes = doc.querySelectorAll( 'link' );
 	for( var node of allNodes ) {
 		if( !node.rel )
